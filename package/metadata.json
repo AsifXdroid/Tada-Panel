@@ -1,0 +1,21 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Asif"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Tada Panel - A minimal, rounded Control Center with system vitals, network/bluetooth pickers, media, sliders, and session controls for KDE Plasma 6",
+        "Icon": "preferences-system-symbolic",
+        "Id": "org.tada.panel",
+        "License": "GPLv3",
+        "Name": "Tada Panel",
+        "Version": "1.0.0"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-Provides": [
+        "org.kde.plasma.controlcenter"
+    ]
+}
