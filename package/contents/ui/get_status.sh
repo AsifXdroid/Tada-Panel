@@ -119,7 +119,14 @@ fi
 
 # Night Light
 night="false"
-if [ -r "$HOME/.config/kwinrc" ]; then
+if command -v qdbus6 >/dev/null 2>&1; then
+    nl_active=$(qdbus6 org.kde.KWin /org/kde/KWin/NightLight org.kde.KWin.NightLight.running 2>/dev/null || echo "false")
+    nl_enabled=$(qdbus6 org.kde.KWin /org/kde/KWin/NightLight org.kde.KWin.NightLight.enabled 2>/dev/null || echo "false")
+    if [ "$nl_active" = "true" ] || [ "$nl_enabled" = "true" ]; then
+        night="true"
+    fi
+fi
+if [ "$night" = "false" ] && [ -r "$HOME/.config/kwinrc" ]; then
     nl_val=$(kreadconfig6 --file kwinrc --group NightColor --key Active 2>/dev/null)
     [ "$nl_val" = "true" ] && night="true"
 fi
@@ -140,6 +147,10 @@ power_profile="balanced"
 if command -v powerprofilesctl >/dev/null 2>&1; then
     power_profile=$(powerprofilesctl get 2>/dev/null || echo "balanced")
 fi
+
+# Battery Charging
+bat_charging="0"
+[[ "$bat_status" == *"Charging"* ]] && bat_charging="1"
 
 # Media (playerctl)
 media_title=""
@@ -164,7 +175,7 @@ fi
 user_name="${USER:-$(whoami)}"
 host_name=$(hostname 2>/dev/null || echo "arch")
 
-printf '{"user":"%s","host":"%s","uptime":%s,"load":"%s","cpu":%s,"cpu_ghz":"%s","cpu_temp":%s,"mem_pct":%s,"mem_used":"%s","mem_total":"%s","bat_pct":%s,"bat_status":"%s","vol":%s,"vol_mute":%s,"bri":%s,"wifi_radio":"%s","wifi_ssid":"%s","wifi_sig":%s,"bt_on":"%s","bt_dev":"%s","night":"%s","caffeine":"%s","dnd":"%s","power_profile":"%s","media_title":"%s","media_artist":"%s","media_status":"%s","media_art":"%s","colors":%s}\n' \
+printf '{"user":"%s","host":"%s","uptime":%s,"load":"%s","cpu":%s,"cpu_ghz":"%s","cpu_temp":%s,"mem_pct":%s,"mem_used":"%s","mem_total":"%s","bat_pct":%s,"bat_status":"%s","bat_charging":%s,"vol":%s,"vol_mute":%s,"bri":%s,"wifi_radio":"%s","wifi_ssid":"%s","wifi_sig":%s,"bt_on":"%s","bt_dev":"%s","night":"%s","caffeine":"%s","dnd":"%s","power_profile":"%s","media_title":"%s","media_artist":"%s","media_status":"%s","media_art":"%s","colors":%s}\n' \
   "$user_name" "$host_name" "$up_s" "$load1" "$cpu" "$cpu_ghz" "$cpu_temp" "$mem_pct" "$mem_used_gb" "$mem_total_gb" \
-  "$bat_pct" "$bat_status" "$vol" "$vol_mute" "$bri" "$wifi_radio" "$wifi_ssid" "${wifi_sig:-0}" "$bt_on" "$bt_dev" \
+  "$bat_pct" "$bat_status" "$bat_charging" "$vol" "$vol_mute" "$bri" "$wifi_radio" "$wifi_ssid" "${wifi_sig:-0}" "$bt_on" "$bt_dev" \
   "$night" "$caffeine" "$dnd" "$power_profile" "$media_title" "$media_artist" "$media_status" "$media_art" "$colors_json"

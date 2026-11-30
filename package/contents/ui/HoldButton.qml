@@ -13,9 +13,9 @@ QQC2.AbstractButton {
 
     signal held()
 
-    implicitHeight: 34
+    implicitHeight: 36
     hoverEnabled: true
-    scale: down ? 0.96 : 1
+    scale: down ? 0.97 : 1.0
     Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
 
     onPressed: {
@@ -38,7 +38,7 @@ QQC2.AbstractButton {
         property: "progress"
         from: 0
         to: 1
-        duration: 500
+        duration: 480
         easing.type: Easing.Linear
         onFinished: {
             root.progress = 0;
@@ -51,12 +51,12 @@ QQC2.AbstractButton {
         target: root
         property: "progress"
         to: 0
-        duration: 150
-        easing.type: Easing.OutQuad
+        duration: 160
+        easing.type: Easing.OutCubic
     }
 
     background: Rectangle {
-        radius: 6
+        radius: root.grouped ? 0 : 8
         color: root.hovered ? root.tok.tint10 : (root.grouped ? "transparent" : root.tok.tint5)
         border.width: root.grouped ? 0 : 1
         border.color: root.hovered ? root.tok.line : root.tok.lineSoft
@@ -69,7 +69,7 @@ QQC2.AbstractButton {
             anchors.bottom: parent.bottom
             width: parent.width * root.progress
             color: root.danger ? root.tok.alert : root.tok.bone
-            opacity: root.danger ? 0.85 : 0.92
+            opacity: root.danger ? 0.88 : 0.94
         }
     }
 
@@ -80,18 +80,20 @@ QQC2.AbstractButton {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: root.glyph
-            color: root.progress > 0.4 ? (root.danger ? "#ffffff" : root.tok.inkOnBone) : (root.danger ? root.tok.alert : root.tok.inkDim)
+            color: root.progress > 0.45 ? (root.danger ? "#ffffff" : root.tok.inkOnBone) : (root.danger ? root.tok.alert : root.tok.inkDim)
             font.family: "Material Symbols Rounded"
             font.pixelSize: root.grouped ? 15 : 16
+            Behavior on color { ColorAnimation { duration: 90 } }
         }
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: root.label
-            color: root.progress > 0.4 ? (root.danger ? "#ffffff" : root.tok.inkOnBone) : root.tok.ink
+            color: root.progress > 0.45 ? (root.danger ? "#ffffff" : root.tok.inkOnBone) : root.tok.ink
             font.family: root.tok.ui
-            font.pixelSize: root.grouped ? 11.5 : 12
+            font.pixelSize: root.grouped ? 11 : 12
             font.weight: Font.Medium
+            Behavior on color { ColorAnimation { duration: 90 } }
         }
     }
 

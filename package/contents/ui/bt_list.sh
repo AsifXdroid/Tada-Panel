@@ -23,8 +23,23 @@ for line in all_out.splitlines():
     if len(parts) >= 3 and parts[0] == "Device":
         mac = parts[1]
         name = parts[2].strip()
-        devs.append({"mac": mac, "name": name, "connected": mac in conn_macs})
+        is_conn = mac in conn_macs
+
+        glyph = "bluetooth"
+        nl = name.lower()
+        if any(k in nl for k in ["airdope", "buds", "headset", "ear", "headphone", "audio"]):
+            glyph = "headphones"
+        elif any(k in nl for k in ["aavante", "speaker", "soundbar"]):
+            glyph = "speaker"
+        elif any(k in nl for k in ["phone", "pro", "note", "galaxy", "iphone", "pixel"]):
+            glyph = "smartphone"
+        elif any(k in nl for k in ["mouse"]):
+            glyph = "mouse"
+        elif any(k in nl for k in ["keyboard"]):
+            glyph = "keyboard"
+
+        devs.append({"mac": mac, "name": name, "connected": is_conn, "glyph": glyph})
 
 devs.sort(key=lambda x: (not x["connected"], x["name"]))
-print(json.dumps(devs[:20]))
+print(json.dumps(devs[:25]))
 '

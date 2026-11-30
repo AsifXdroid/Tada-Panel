@@ -69,6 +69,11 @@ Item {
     readonly property string memTotal: plasmoidItem ? plasmoidItem.memTotal : "11.4"
     readonly property int batPct: plasmoidItem ? plasmoidItem.batPct : 80
     readonly property string batStatus: plasmoidItem ? plasmoidItem.batStatus : "AC"
+    readonly property bool batCharging: plasmoidItem ? plasmoidItem.batCharging : false
+
+    property string connectingSsid: ""
+    property string selectedSsidForPassword: ""
+    property string enteredPassword: ""
 
     readonly property int volVal: plasmoidItem ? plasmoidItem.volVal : 100
     readonly property bool volMuted: plasmoidItem ? plasmoidItem.volMuted : false
@@ -157,6 +162,7 @@ Item {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: 16
+            anchors.bottomMargin: 16
             spacing: 12
 
             // 1. SidebarChrome Header
@@ -174,8 +180,8 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: popupContent.currentPage === "wifi" ? "Wi-Fi"
-                        : popupContent.currentPage === "bluetooth" ? "Bluetooth"
+                    text: popupContent.currentPage === "wifi" ? "Wi-Fi Networks"
+                        : popupContent.currentPage === "bluetooth" ? "Bluetooth Devices"
                         : "Controls"
                     color: tok.ink
                     font.family: tok.ui
@@ -196,12 +202,13 @@ Item {
                             popupContent.plasmoidItem.execQuiet("bluetoothctl --timeout 4 scan on &");
                             popupContent.plasmoidItem.refreshBtList();
                         } else {
-                            // Restart Plasma Shell — redraws desktop/panel without closing any apps
+                            // Restart Plasma Shell — redraws desktop/panel without closing any apps, dynamically rebinding shortcut
                             popupContent.execCmd(
                                 "systemctl --user restart plasma-plasmashell.service && sleep 3 && " +
                                 "qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript " +
                                 "'var ps = panels(); for (var i = 0; i < ps.length; i++) { " +
-                                "var w = ps[i].widgetById(401); if (w) { w.globalShortcut = \"Meta+Escape\"; break; } }'"
+                                "var ws = ps[i].widgets(); for (var j = 0; j < ws.length; j++) { " +
+                                "if (ws[j].type === \"org.tada.panel\") { ws[j].globalShortcut = \"Meta+Escape\"; } } }'"
                             );
                         }
                     }
@@ -381,7 +388,7 @@ Item {
                             Canvas {
                                 id: sparkline
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 28
+                                Layout.preferredHeight: 30
 
                                 onPaint: {
                                     var ctx = getContext("2d");
@@ -395,26 +402,35 @@ Item {
                                     }
 
                                     var stepX = width / (pts.length - 1);
+                                    function getY(idx) {
+                                        var norm = Math.max(3, Math.min(maxVal, pts[idx])) / maxVal;
+                                        return height - norm * (height - 8) - 4;
+                                    }
+
+                                    // Bezier smoothed spline curve
                                     ctx.beginPath();
-                                    for (var i = 0; i < pts.length; i++) {
-                                        var x = i * stepX;
-                                        var norm = Math.max(2, Math.min(maxVal, pts[i])) / maxVal;
-                                        var y = height - norm * (height - 6) - 3;
-                                        if (i === 0) ctx.moveTo(x, y);
-                                        else ctx.lineTo(x, y);
+                                    ctx.moveTo(0, getY(0));
+                                    for (var i = 0; i < pts.length - 1; i++) {
+                                        var x0 = i * stepX;
+                                        var y0 = getY(i);
+                                        var x1 = (i + 1) * stepX;
+                                        var y1 = getY(i + 1);
+                                        var cpX = (x0 + x1) / 2;
+                                        ctx.bezierCurveTo(cpX, y0, cpX, y1, x1, y1);
                                     }
                                     ctx.lineCap = "round";
                                     ctx.lineJoin = "round";
                                     ctx.strokeStyle = tok.sun;
-                                    ctx.lineWidth = 1.8;
+                                    ctx.lineWidth = 2.0;
                                     ctx.stroke();
 
+                                    // Gradient fill under the curve
                                     ctx.lineTo(width, height);
                                     ctx.lineTo(0, height);
                                     ctx.closePath();
                                     var grad = ctx.createLinearGradient(0, 0, 0, height);
                                     grad.addColorStop(0, Qt.rgba(tok.sun.r, tok.sun.g, tok.sun.b, 0.28));
-                                    grad.addColorStop(1, Qt.rgba(tok.sun.r, tok.sun.g, tok.sun.b, 0.0));
+                                    grad.addColorStop(1, Qt.rgba(tok.sun.r, tok.sun.g, tok.sun.b, 0.01));
                                     ctx.fillStyle = grad;
                                     ctx.fill();
                                 }
@@ -473,47 +489,59 @@ Item {
                                 }
                             }
 
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-                                RowLayout {
+                                ColumnLayout {
                                     Layout.fillWidth: true
-                                    Text {
-                                        text: "BATTERY"
-                                        color: tok.inkMuted
-                                        font.family: tok.mono
-                                        font.pixelSize: 10
-                                        font.letterSpacing: 1.4
+                                    spacing: 4
+                                    RowLayout {
                                         Layout.fillWidth: true
+                                        Row {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Text {
+                                                text: "BATTERY"
+                                                color: tok.inkMuted
+                                                font.family: tok.mono
+                                                font.pixelSize: 10
+                                                font.letterSpacing: 1.4
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                            Text {
+                                                visible: popupContent.batCharging
+                                                text: "bolt"
+                                                color: tok.sun
+                                                font.family: "Material Symbols Rounded"
+                                                font.pixelSize: 13
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                        }
+                                        Text {
+                                            text: popupContent.batPct + "%"
+                                            color: tok.ink
+                                            font.family: tok.mono
+                                            font.pixelSize: 11
+                                            font.weight: Font.Medium
+                                        }
+                                    }
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 5
+                                        radius: 2.5
+                                        color: tok.tint10
+                                        Rectangle {
+                                            width: parent.width * (Math.min(100, popupContent.batPct) / 100)
+                                            height: parent.height
+                                            radius: parent.radius
+                                            color: popupContent.batCharging ? tok.sun : (popupContent.batPct <= 20 ? tok.alert : tok.tertiary)
+                                            Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+                                        }
                                     }
                                     Text {
-                                        text: popupContent.batPct + "%"
-                                        color: tok.ink
-                                        font.family: tok.mono
+                                        text: popupContent.batCharging ? "Charging" : popupContent.batStatus
+                                        color: popupContent.batCharging ? tok.sun : tok.inkMuted
+                                        font.family: tok.ui
                                         font.pixelSize: 11
-                                        font.weight: Font.Medium
                                     }
                                 }
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 5
-                                    radius: 2.5
-                                    color: tok.tint10
-                                    Rectangle {
-                                        width: parent.width * (Math.min(100, popupContent.batPct) / 100)
-                                        height: parent.height
-                                        radius: parent.radius
-                                        color: popupContent.batPct <= 20 ? tok.alert : tok.tertiary
-                                        Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-                                    }
-                                }
-                                Text {
-                                    text: popupContent.batStatus
-                                    color: tok.inkMuted
-                                    font.family: tok.ui
-                                    font.pixelSize: 11
-                                }
-                            }
                         }
                     }
                 }
@@ -774,7 +802,7 @@ Item {
                     QQC2.AbstractButton {
                         id: caffeineBtn
                         Layout.fillWidth: true
-                        implicitHeight: 34
+                        implicitHeight: 56
                         hoverEnabled: true
                         onClicked: {
                             var wasEnabled = popupContent.caffeineEnabled;
@@ -785,29 +813,31 @@ Item {
                             popupContent.execCmd(cmd);
                         }
                         background: Rectangle {
-                            radius: 7
-                            color: popupContent.caffeineEnabled ? tok.bone : (caffeineBtn.hovered ? tok.tint10 : tok.paperLift)
+                            radius: 10
+                            color: popupContent.caffeineEnabled ? tok.primaryContainer : (caffeineBtn.hovered ? tok.tint10 : tok.paperLift)
                             border.width: 1
-                            border.color: popupContent.caffeineEnabled ? tok.bone : tok.lineSoft
-                            Behavior on color { ColorAnimation { duration: 110 } }
+                            border.color: popupContent.caffeineEnabled ? Qt.rgba(tok.sun.r, tok.sun.g, tok.sun.b, 0.4) : tok.lineSoft
+                            Behavior on color { ColorAnimation { duration: 150 } }
                         }
-                        contentItem: Row {
+                        contentItem: Column {
                             anchors.centerIn: parent
-                            spacing: 6
+                            spacing: 5
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.horizontalCenter: parent.horizontalCenter
                                 text: "coffee"
-                                color: popupContent.caffeineEnabled ? tok.inkOnBone : tok.inkDim
+                                color: popupContent.caffeineEnabled ? tok.onPrimaryContainer : tok.inkDim
                                 font.family: "Material Symbols Rounded"
-                                font.pixelSize: 16
+                                font.pixelSize: 20
+                                Behavior on color { ColorAnimation { duration: 150 } }
                             }
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.horizontalCenter: parent.horizontalCenter
                                 text: "Caffeine"
-                                color: popupContent.caffeineEnabled ? tok.inkOnBone : tok.ink
+                                color: popupContent.caffeineEnabled ? tok.onPrimaryContainer : tok.inkMuted
                                 font.family: tok.ui
-                                font.pixelSize: 12
-                                font.weight: popupContent.caffeineEnabled ? Font.DemiBold : Font.Medium
+                                font.pixelSize: 11
+                                font.weight: popupContent.caffeineEnabled ? Font.DemiBold : Font.Normal
+                                Behavior on color { ColorAnimation { duration: 150 } }
                             }
                         }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -816,7 +846,7 @@ Item {
                     QQC2.AbstractButton {
                         id: nightBtn
                         Layout.fillWidth: true
-                        implicitHeight: 34
+                        implicitHeight: 56
                         hoverEnabled: true
                         onClicked: {
                             var nextState = !popupContent.nightLightEnabled;
@@ -824,29 +854,31 @@ Item {
                             popupContent.execCmd("kwriteconfig6 --file kwinrc --group NightColor --key Active " + nextState + " && qdbus6 org.kde.KWin /KWin reconfigure");
                         }
                         background: Rectangle {
-                            radius: 7
-                            color: popupContent.nightLightEnabled ? tok.bone : (nightBtn.hovered ? tok.tint10 : tok.paperLift)
+                            radius: 10
+                            color: popupContent.nightLightEnabled ? tok.primaryContainer : (nightBtn.hovered ? tok.tint10 : tok.paperLift)
                             border.width: 1
-                            border.color: popupContent.nightLightEnabled ? tok.bone : tok.lineSoft
-                            Behavior on color { ColorAnimation { duration: 110 } }
+                            border.color: popupContent.nightLightEnabled ? Qt.rgba(tok.sun.r, tok.sun.g, tok.sun.b, 0.4) : tok.lineSoft
+                            Behavior on color { ColorAnimation { duration: 150 } }
                         }
-                        contentItem: Row {
+                        contentItem: Column {
                             anchors.centerIn: parent
-                            spacing: 6
+                            spacing: 5
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.horizontalCenter: parent.horizontalCenter
                                 text: popupContent.nightLightEnabled ? "bedtime" : "light_mode"
-                                color: popupContent.nightLightEnabled ? tok.inkOnBone : tok.inkDim
+                                color: popupContent.nightLightEnabled ? tok.onPrimaryContainer : tok.inkDim
                                 font.family: "Material Symbols Rounded"
-                                font.pixelSize: 16
+                                font.pixelSize: 20
+                                Behavior on color { ColorAnimation { duration: 150 } }
                             }
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.horizontalCenter: parent.horizontalCenter
                                 text: "Night Light"
-                                color: popupContent.nightLightEnabled ? tok.inkOnBone : tok.ink
+                                color: popupContent.nightLightEnabled ? tok.onPrimaryContainer : tok.inkMuted
                                 font.family: tok.ui
-                                font.pixelSize: 12
-                                font.weight: popupContent.nightLightEnabled ? Font.DemiBold : Font.Medium
+                                font.pixelSize: 11
+                                font.weight: popupContent.nightLightEnabled ? Font.DemiBold : Font.Normal
+                                Behavior on color { ColorAnimation { duration: 150 } }
                             }
                         }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -855,7 +887,7 @@ Item {
                     QQC2.AbstractButton {
                         id: dndBtn
                         Layout.fillWidth: true
-                        implicitHeight: 34
+                        implicitHeight: 56
                         hoverEnabled: true
                         onClicked: {
                             if (popupContent.plasmoidItem) {
@@ -864,29 +896,31 @@ Item {
                             popupContent.execCmd("qdbus6 org.kde.kglobalaccel /component/plasmashell org.kde.kglobalaccel.Component.invokeShortcut \"toggle do not disturb\"");
                         }
                         background: Rectangle {
-                            radius: 7
-                            color: popupContent.dndEnabled ? tok.bone : (dndBtn.hovered ? tok.tint10 : tok.paperLift)
+                            radius: 10
+                            color: popupContent.dndEnabled ? tok.primaryContainer : (dndBtn.hovered ? tok.tint10 : tok.paperLift)
                             border.width: 1
-                            border.color: popupContent.dndEnabled ? tok.bone : tok.lineSoft
-                            Behavior on color { ColorAnimation { duration: 110 } }
+                            border.color: popupContent.dndEnabled ? Qt.rgba(tok.sun.r, tok.sun.g, tok.sun.b, 0.4) : tok.lineSoft
+                            Behavior on color { ColorAnimation { duration: 150 } }
                         }
-                        contentItem: Row {
+                        contentItem: Column {
                             anchors.centerIn: parent
-                            spacing: 6
+                            spacing: 5
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.horizontalCenter: parent.horizontalCenter
                                 text: popupContent.dndEnabled ? "notifications_off" : "notifications"
-                                color: popupContent.dndEnabled ? tok.inkOnBone : tok.inkDim
+                                color: popupContent.dndEnabled ? tok.onPrimaryContainer : tok.inkDim
                                 font.family: "Material Symbols Rounded"
-                                font.pixelSize: 16
+                                font.pixelSize: 20
+                                Behavior on color { ColorAnimation { duration: 150 } }
                             }
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.horizontalCenter: parent.horizontalCenter
                                 text: "DND"
-                                color: popupContent.dndEnabled ? tok.inkOnBone : tok.ink
+                                color: popupContent.dndEnabled ? tok.onPrimaryContainer : tok.inkMuted
                                 font.family: tok.ui
-                                font.pixelSize: 12
-                                font.weight: popupContent.dndEnabled ? Font.DemiBold : Font.Medium
+                                font.pixelSize: 11
+                                font.weight: popupContent.dndEnabled ? Font.DemiBold : Font.Normal
+                                Behavior on color { ColorAnimation { duration: 150 } }
                             }
                         }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -896,7 +930,7 @@ Item {
                 // 9. Grouped Power & Session Bar (Hold-to-confirm)
                 Rectangle {
                     Layout.fillWidth: true
-                    implicitHeight: 40
+                    implicitHeight: 46
                     radius: 9
                     color: tok.paperLift
                     border.width: 1
@@ -1033,10 +1067,56 @@ Item {
                     }
                 }
 
+                // Connecting Status Banner
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    radius: 7
+                    color: tok.tint10
+                    border.width: 1
+                    border.color: tok.lineSoft
+                    visible: popupContent.connectingSsid !== ""
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 8
+
+                        Text {
+                            text: "sync"
+                            color: tok.sun
+                            font.family: "Material Symbols Rounded"
+                            font.pixelSize: 16
+                            RotationAnimation on rotation {
+                                from: 0; to: 360; duration: 1000; loops: Animation.Infinite; running: popupContent.connectingSsid !== ""
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Connecting to " + popupContent.connectingSsid + "…"
+                            color: tok.ink
+                            font.family: tok.ui
+                            font.pixelSize: 12
+                        }
+                        Text {
+                            text: "Cancel"
+                            color: tok.inkMuted
+                            font.family: tok.ui
+                            font.pixelSize: 11
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: popupContent.connectingSsid = ""
+                            }
+                        }
+                    }
+                }
+
                 // Networks List
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 360
+                    Layout.preferredHeight: 320
                     radius: 9
                     color: tok.paperLift
                     border.width: 1
@@ -1050,65 +1130,138 @@ Item {
                         clip: true
                         model: popupContent.wifiNetworks
 
-                        delegate: QQC2.AbstractButton {
-                            id: wifiItemBtn
+                        delegate: Rectangle {
+                            id: wifiDelegate
                             required property var modelData
+                            readonly property bool isSelectedForPassword: popupContent.selectedSsidForPassword === modelData.ssid
                             width: ListView.view.width
-                            height: 46
-                            hoverEnabled: true
-                            onClicked: {
-                                if (!modelData.active) {
-                                    popupContent.execCmd("nmcli dev wifi connect \"" + modelData.ssid + "\"");
-                                    if (popupContent.plasmoidItem) popupContent.plasmoidItem.refreshWifiList();
-                                }
-                            }
+                            implicitHeight: isSelectedForPassword ? 90 : 46
+                            radius: 7
+                            color: modelData.active ? tok.tint16 : (wifiHeaderBtn.hovered ? tok.tint10 : "transparent")
+                            border.width: modelData.active ? 1 : 0
+                            border.color: tok.lineSoft
+                            Behavior on implicitHeight { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
-                            background: Rectangle {
-                                radius: 7
-                                color: modelData.active ? tok.tint16 : (wifiItemBtn.hovered ? tok.tint10 : "transparent")
-                                border.width: modelData.active ? 1 : 0
-                                border.color: tok.lineSoft
-                            }
-
-                            contentItem: RowLayout {
+                            ColumnLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 10
-                                spacing: 10
+                                anchors.margins: 6
+                                spacing: 6
 
-                                Text {
-                                    text: "wifi"
-                                    color: modelData.active ? tok.sun : tok.inkDim
-                                    font.family: "Material Symbols Rounded"
-                                    font.pixelSize: 18
-                                }
-                                ColumnLayout {
+                                QQC2.AbstractButton {
+                                    id: wifiHeaderBtn
                                     Layout.fillWidth: true
-                                    spacing: 1
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: modelData.ssid
-                                        color: tok.ink
-                                        font.family: tok.ui
-                                        font.pixelSize: 13
-                                        font.weight: modelData.active ? Font.DemiBold : Font.Medium
-                                        elide: Text.ElideRight
+                                    Layout.preferredHeight: 34
+                                    hoverEnabled: true
+                                    background: Item {}
+                                    contentItem: RowLayout {
+                                        anchors.fill: parent
+                                        spacing: 8
+
+                                        Text {
+                                            text: modelData.active ? "check_circle" : (modelData.secured ? "wifi_lock" : "wifi")
+                                            color: modelData.active ? tok.sun : (modelData.secured ? tok.inkDim : tok.inkMuted)
+                                            font.family: "Material Symbols Rounded"
+                                            font.pixelSize: 18
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: modelData.ssid
+                                                color: tok.ink
+                                                font.family: tok.ui
+                                                font.pixelSize: 13
+                                                font.weight: modelData.active ? Font.DemiBold : Font.Medium
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                text: modelData.active ? ("Connected · " + (modelData.sec || "Open"))
+                                                    : modelData.saved ? ("Saved · " + (modelData.sec || "Open"))
+                                                    : (modelData.secured ? "Secured · Tap to connect" : "Open network · Tap to connect")
+                                                color: modelData.active ? tok.sun : tok.inkMuted
+                                                font.family: tok.ui
+                                                font.pixelSize: 11
+                                            }
+                                        }
+
+                                        Text {
+                                            text: modelData.signal + "%"
+                                            color: tok.inkMuted
+                                            font.family: tok.mono
+                                            font.pixelSize: 11
+                                        }
                                     }
-                                    Text {
-                                        text: (modelData.active ? "Connected · " : "") + (modelData.sec || "Open")
-                                        color: modelData.active ? tok.sun : tok.inkMuted
-                                        font.family: tok.ui
-                                        font.pixelSize: 11
+                                    onClicked: {
+                                        if (modelData.active) return;
+                                        if (modelData.saved || !modelData.secured) {
+                                            popupContent.connectingSsid = modelData.ssid;
+                                            popupContent.execCmd("nmcli dev wifi connect \"" + modelData.ssid + "\"");
+                                            if (popupContent.plasmoidItem) popupContent.plasmoidItem.refreshWifiList();
+                                        } else {
+                                            popupContent.selectedSsidForPassword = (popupContent.selectedSsidForPassword === modelData.ssid ? "" : modelData.ssid);
+                                        }
                                     }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 }
-                                Text {
-                                    text: modelData.signal + "%"
-                                    color: tok.inkMuted
-                                    font.family: tok.mono
-                                    font.pixelSize: 11
+
+                                // Inline Password Input Row
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 32
+                                    visible: wifiDelegate.isSelectedForPassword
+                                    spacing: 6
+
+                                    QQC2.TextField {
+                                        id: pwdInput
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 30
+                                        placeholderText: "Enter password…"
+                                        echoMode: TextInput.Password
+                                        font.family: tok.ui
+                                        font.pixelSize: 12
+                                        color: tok.ink
+                                        selectByMouse: true
+                                        background: Rectangle {
+                                            radius: 6
+                                            color: tok.tint10
+                                            border.width: 1
+                                            border.color: pwdInput.activeFocus ? tok.sun : tok.lineSoft
+                                        }
+                                        onAccepted: submitBtn.clicked()
+                                    }
+
+                                    QQC2.AbstractButton {
+                                        id: submitBtn
+                                        Layout.preferredHeight: 30
+                                        Layout.preferredWidth: 70
+                                        hoverEnabled: true
+                                        background: Rectangle {
+                                            radius: 6
+                                            color: submitBtn.down ? tok.sun : (submitBtn.hovered ? tok.bone : tok.tint16)
+                                        }
+                                        contentItem: Text {
+                                            text: "Connect"
+                                            color: submitBtn.hovered ? tok.inkOnBone : tok.ink
+                                            font.family: tok.ui
+                                            font.pixelSize: 12
+                                            font.weight: Font.DemiBold
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                        onClicked: {
+                                            if (pwdInput.text.length > 0) {
+                                                popupContent.connectingSsid = modelData.ssid;
+                                                popupContent.execCmd("nmcli dev wifi connect \"" + modelData.ssid + "\" password \"" + pwdInput.text + "\"");
+                                                popupContent.selectedSsidForPassword = "";
+                                                if (popupContent.plasmoidItem) popupContent.plasmoidItem.refreshWifiList();
+                                            }
+                                        }
+                                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    }
                                 }
                             }
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
                         }
 
                         Text {
@@ -1121,6 +1274,42 @@ Item {
                         }
                     }
                 }
+
+                // Wi-Fi Quick Settings Shortcut
+                QQC2.AbstractButton {
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    hoverEnabled: true
+                    onClicked: {
+                        popupContent.closePopup();
+                        popupContent.execCmd("kcmshell6 kcm_networkmanagement &");
+                    }
+                    background: Rectangle {
+                        radius: 7
+                        color: parent.hovered ? tok.tint10 : tok.tint5
+                        border.width: 1
+                        border.color: tok.lineSoft
+                    }
+                    contentItem: Row {
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "settings"
+                            color: tok.inkDim
+                            font.family: "Material Symbols Rounded"
+                            font.pixelSize: 15
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "More Network Settings…"
+                            color: tok.ink
+                            font.family: tok.ui
+                            font.pixelSize: 12
+                        }
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                }
             }
 
             // =================================================================
@@ -1131,6 +1320,7 @@ Item {
                 visible: popupContent.currentPage === "bluetooth"
                 spacing: 10
 
+                // Bluetooth Radio Card
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 52
@@ -1179,9 +1369,10 @@ Item {
                     }
                 }
 
+                // Paired Devices List
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 360
+                    Layout.preferredHeight: 320
                     radius: 9
                     color: tok.paperLift
                     border.width: 1
@@ -1221,10 +1412,10 @@ Item {
                                 spacing: 10
 
                                 Text {
-                                    text: modelData.connected ? "bluetooth_connected" : "bluetooth"
+                                    text: modelData.glyph || (modelData.connected ? "bluetooth_connected" : "bluetooth")
                                     color: modelData.connected ? tok.sun : tok.inkDim
                                     font.family: "Material Symbols Rounded"
-                                    font.pixelSize: 18
+                                    font.pixelSize: 19
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
@@ -1245,6 +1436,11 @@ Item {
                                         font.pixelSize: 11
                                     }
                                 }
+
+                                Rectangle {
+                                    width: 7; height: 7; radius: 3.5
+                                    color: modelData.connected ? tok.sun : tok.tint16
+                                }
                             }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                         }
@@ -1258,6 +1454,42 @@ Item {
                             font.pixelSize: 13
                         }
                     }
+                }
+
+                // Bluetooth Quick Settings Shortcut
+                QQC2.AbstractButton {
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    hoverEnabled: true
+                    onClicked: {
+                        popupContent.closePopup();
+                        popupContent.execCmd("kcmshell6 kcm_bluetooth &");
+                    }
+                    background: Rectangle {
+                        radius: 7
+                        color: parent.hovered ? tok.tint10 : tok.tint5
+                        border.width: 1
+                        border.color: tok.lineSoft
+                    }
+                    contentItem: Row {
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "bluetooth_searching"
+                            color: tok.inkDim
+                            font.family: "Material Symbols Rounded"
+                            font.pixelSize: 15
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Pair New Device / Bluetooth Settings…"
+                            color: tok.ink
+                            font.family: tok.ui
+                            font.pixelSize: 12
+                        }
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
                 }
             }
         }

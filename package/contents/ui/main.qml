@@ -24,6 +24,7 @@ PlasmoidItem {
     property string memTotal: "11.4"
     property int batPct: 80
     property string batStatus: "Not charging"
+    property bool batCharging: false
 
     // Audio & Brightness
     property int volVal: 100
@@ -147,6 +148,7 @@ PlasmoidItem {
                     root.memTotal = data.mem_total || "0.0";
                     root.batPct = parseInt(data.bat_pct) || 100;
                     root.batStatus = data.bat_status || "AC";
+                    root.batCharging = (data.bat_charging === 1 || data.bat_charging === "1");
 
                     if (!volDebounce.running) {
                         root.volVal = parseInt(data.vol) || 0;
